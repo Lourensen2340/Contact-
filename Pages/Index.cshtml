@@ -1,0 +1,602 @@
+﻿@section Scripts {
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.7.2/font/bootstrap-icons.css">
+    <script>
+        let isEditMode = false;
+        let originalPhone = '';
+
+        // Валидационные функции
+        const validators = {
+            name: (value) => {
+                const name = value.trim();
+                if (!name) return { isValid: false, message: 'Имя обязательно для заполнения' };
+                if (name.length < 2) return { isValid: false, message: 'Имя должно содержать минимум 2 символа' };
+                if (name.length > 100) return { isValid: false, message: 'Имя не должно превышать 100 символов' };
+                if (!/^[а-яА-ЯёЁa-zA-Z\s\-]+$/.test(name)) return {
+                    isValid: false,
+                    message: 'Имя может содержать только буквы, пробелы и дефисы'
+                };
+                return { isValid: true };
+            },
+
+            mobilePhone: (value) => {
+                const phone = value.trim();
+                if (!phone) return { isValid: false, message: 'Телефон обязателен для заполнения' };
+
+                // Проверка формата для белорусских номеров
+                // Форматы: +375XXXXXXXXX, 80XXXXXXXXX, 375XXXXXXXXX
+                const phoneRegex = /^(\+375|80|375)(29|33|44|25|17)\d{7}$/;
+
+                // Удаляем все нецифровые символы для проверки
+                const cleanedPhone = phone.replace(/\D/g, '');
+                let phoneToCheck = cleanedPhone;
+
+                // Если номер начинается с 80, меняем на 375 для проверки
+                if (phoneToCheck.startsWith('80') && phoneToCheck.length === 11) {
+                    phoneToCheck = '375' + phoneToCheck.substring(2);
+                }
+
+                if (!phoneRegex.test(phoneToCheck)) {
+                    return {
+                        isValid: false,
+                        message: 'Формат: +375XXXXXXXXX, 80XXXXXXXXX или 375XXXXXXXXX (9 цифр после кода)'
+                    };
+                }
+
+                // Проверка на реальные белорусские коды операторов
+                const operatorCodes = ['29', '33', '44', '25', '17'];
+                const code = phoneToCheck.substring(3, 5);
+
+                if (!operatorCodes.includes(code)) {
+                    return {
+                        isValid: false,
+                        message: 'Некорректный код оператора. Допустимо: 29 (МТС), 33 (МТС), 44 (А1), 25 (life:)), 17 (Белтелеком)'
+                    };
+                }
+
+                // Дополнительная проверка для кода 17 (городские номера)
+                if (code === '17' && !/^37517(1|2|3|4|5)/.test(phoneToCheck)) {
+                    return {
+                        isValid: true,
+                        message: 'Код 17 используется для городских номеров. Проверьте номер.',
+                        isWarning: true
+                    };
+                }
+
+                return { isValid: true };
+            },
+
+            jobTitle: (value) => {
+                const job = value.trim();
+                if (job.length > 100) return {
+                    isValid: false,
+                    message: 'Должность не должна превышать 100 символов'
+                };
+                if (job && !/^[а-яА-ЯёЁa-zA-Z\s\-\.,\(\)]+$/.test(job)) return {
+                    isValid: false,
+                    message: 'Должность содержит недопустимые символы'
+                };
+                return { isValid: true };
+            },
+
+            birthDate: (value) => {
+                if (!value) return { isValid: true };
+
+                const selectedDate = new Date(value);
+                const today = new Date();
+                today.setHours(0, 0, 0, 0);
+
+                if (isNaN(selectedDate.getTime())) {
+                    return { isValid: false, message: 'Неверный формат даты' };
+                }
+
+                if (selectedDate > today) {
+                    return { isValid: false, message: 'Дата рождения не может быть в будущем' };
+                }
+
+                const minDate = new Date();
+                minDate.setFullYear(today.getFullYear() - 150);
+
+                if (selectedDate < minDate) {
+                    return { isValid: false, message: 'Дата рождения слишком старая' };
+                }
+
+                // Проверка на минимальный возраст (например, 14 лет)
+                const minAgeDate = new Date();
+                minAgeDate.setFullYear(today.getFullYear() - 14);
+
+                if (selectedDate > minAgeDate) {
+                    return {
+                        isValid: false,
+                        message: 'Возраст должен быть не менее 14 лет'
+                    };
+                }
+
+                return { isValid: true };
+            }
+        };
+
+        // Функция для форматирования телефона в белорусском формате
+        function formatPhoneNumber(phone) {
+            if (!phone) return '';
+
+            // Удаляем все нецифровые символы
+            let cleaned = phone.replace(/\D/g, '');
+
+            // Если номер начинается с 80, меняем на 375
+            if (cleaned.startsWith('80') && cleaned.length === 11) {
+                cleaned = '375' + cleaned.substring(2);
+            }
+
+            // Если номер 9 цифр (без кода страны), добавляем 375
+            if (cleaned.length === 9) {
+                cleaned = '375' + cleaned;
+            }
+
+            // Ограничиваем 12 цифрами (375 + 9 цифр)
+            cleaned = cleaned.substring(0, 12);
+
+            // Форматируем как +375 (XX) XXX-XX-XX
+            if (cleaned.length === 12 && cleaned.startsWith('375')) {
+                const match = cleaned.match(/^375(\d{2})(\d{3})(\d{2})(\d{2})$/);
+                if (match) {
+                    return `+375 (${match[1]}) ${match[2]}-${match[3]}-${match[4]}`;
+                }
+            }
+
+            return phone;
+        }
+
+        // Функция для нормализации телефона (удаляем форматирование, приводим к единому формату)
+        function normalizePhone(phone) {
+            if (!phone) return '';
+
+            // Удаляем все нецифровые символы
+            let cleaned = phone.replace(/\D/g, '');
+
+            // Если номер начинается с 80, меняем на +375
+            if (cleaned.startsWith('80') && cleaned.length === 11) {
+                cleaned = '375' + cleaned.substring(2);
+            }
+
+            // Если номер 9 цифр (без кода страны), добавляем 375
+            if (cleaned.length === 9) {
+                cleaned = '375' + cleaned;
+            }
+
+            // Приводим к формату +375XXXXXXXXX
+            if (cleaned.startsWith('375') && cleaned.length === 12) {
+                return '+375' + cleaned.substring(3);
+            }
+
+            return phone;
+        }
+
+        // Валидация одного поля в реальном времени
+        function validateField(fieldId) {
+            const field = document.getElementById(fieldId);
+            const value = field.value;
+            const validator = validators[fieldId];
+
+            if (!validator) return true;
+
+            const result = validator(value);
+            const errorElement = document.getElementById(`${fieldId}Error`);
+
+            if (!result.isValid) {
+                field.classList.add('is-invalid');
+                field.classList.remove('is-valid');
+                errorElement.textContent = result.message;
+                errorElement.classList.remove('warning');
+                return false;
+            } else if (result.isWarning) {
+                field.classList.add('is-warning');
+                field.classList.remove('is-invalid', 'is-valid');
+                errorElement.textContent = result.message;
+                errorElement.classList.add('warning');
+                return true; // Пропускаем с предупреждением
+            } else {
+                field.classList.remove('is-invalid', 'is-warning');
+                field.classList.add('is-valid');
+                errorElement.textContent = '';
+                return true;
+            }
+        }
+
+        // Валидация всей формы
+        function validateForm() {
+            let isValid = true;
+
+            // Валидируем все поля
+            isValid = validateField('name') && isValid;
+            isValid = validateField('mobilePhone') && isValid;
+            isValid = validateField('jobTitle') && isValid;
+            isValid = validateField('birthDate') && isValid;
+
+            return isValid;
+        }
+
+        // Очистка ошибок
+        function clearErrors() {
+            const fields = ['name', 'mobilePhone', 'jobTitle', 'birthDate'];
+            fields.forEach(fieldId => {
+                const field = document.getElementById(fieldId);
+                const errorElement = document.getElementById(`${fieldId}Error`);
+
+                if (field) {
+                    field.classList.remove('is-invalid', 'is-valid', 'is-warning');
+                }
+                if (errorElement) {
+                    errorElement.textContent = '';
+                    errorElement.classList.remove('warning');
+                }
+            });
+        }
+
+        // Открытие модального окна для создания
+        function openCreateModal() {
+            isEditMode = false;
+            document.getElementById('modalTitle').textContent = 'Новый контакт';
+            document.getElementById('contactForm').reset();
+            clearErrors();
+
+            // Устанавливаем текущую дату как максимальную для даты рождения
+            const today = new Date().toISOString().split('T')[0];
+            document.getElementById('birthDate').max = today;
+
+            const modal = new bootstrap.Modal(document.getElementById('contactModal'));
+            modal.show();
+
+            // Устанавливаем фокус на первое поле
+            setTimeout(() => document.getElementById('name').focus(), 500);
+        }
+
+        // Открытие модального окна для редактирования
+        function openEditModal(id) {
+            isEditMode = true;
+            fetch(`/Contacts/Edit/${id}`)
+                .then(response => {
+                    if (!response.ok) throw new Error('Контакт не найден');
+                    return response.json();
+                })
+                .then(contact => {
+                    document.getElementById('modalTitle').textContent = 'Редактировать контакт';
+                    document.getElementById('contactId').value = contact.id;
+                    document.getElementById('name').value = contact.name;
+
+                    // Форматируем телефон для отображения
+                    const formattedPhone = formatPhoneNumber(contact.mobilePhone);
+                    document.getElementById('mobilePhone').value = formattedPhone;
+                    originalPhone = contact.mobilePhone; // Сохраняем оригинальный номер
+
+                    document.getElementById('jobTitle').value = contact.jobTitle || '';
+
+                    if (contact.birthDate) {
+                        const date = new Date(contact.birthDate);
+                        const formattedDate = date.toISOString().split('T')[0];
+                        document.getElementById('birthDate').value = formattedDate;
+                    }
+
+                    clearErrors();
+
+                    // Устанавливаем текущую дату как максимальную для даты рождения
+                    const today = new Date().toISOString().split('T')[0];
+                    document.getElementById('birthDate').max = today;
+
+                    const modal = new bootstrap.Modal(document.getElementById('contactModal'));
+                    modal.show();
+
+                    // Устанавливаем фокус на первое поле
+                    setTimeout(() => document.getElementById('name').focus(), 500);
+                })
+                .catch(error => {
+                    alert('Ошибка при загрузке контакта: ' + error.message);
+                });
+        }
+
+        // Сохранение контакта
+        function saveContact() {
+            // Валидация формы
+            if (!validateForm()) {
+                showToast('Пожалуйста, исправьте ошибки в форме', 'error');
+                return;
+            }
+
+            // Проверка дубликатов телефона (только для новых контактов или при изменении номера)
+            const phone = normalizePhone(document.getElementById('mobilePhone').value);
+            if (!isEditMode || phone !== originalPhone) {
+                if (checkPhoneDuplicate(phone)) {
+                    if (!confirm('Контакт с таким номером телефона уже существует. Продолжить сохранение?')) {
+                        return;
+                    }
+                }
+            }
+
+            const contact = {
+                Id: isEditMode ? parseInt(document.getElementById('contactId').value) : 0,
+                Name: document.getElementById('name').value.trim(),
+                MobilePhone: phone,
+                JobTitle: document.getElementById('jobTitle').value.trim(),
+                BirthDate: document.getElementById('birthDate').value || null
+            };
+
+            const url = isEditMode ? '/Contacts/Edit' : '/Contacts/Create';
+            const method = 'POST';
+
+            // Показываем индикатор загрузки
+            const saveBtn = document.querySelector('#contactModal .btn-primary');
+            const originalText = saveBtn.innerHTML;
+            saveBtn.innerHTML = '<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> Сохранение...';
+            saveBtn.disabled = true;
+
+            fetch(url, {
+                method: method,
+                headers: {
+                    'Content-Type': 'application/json',
+                    'RequestVerificationToken': document.querySelector('input[name="__RequestVerificationToken"]').value
+                },
+                body: JSON.stringify(contact)
+            })
+            .then(response => response.json())
+            .then(result => {
+                if (result.success) {
+                    showToast(isEditMode ? 'Контакт успешно обновлен' : 'Контакт успешно создан', 'success');
+                    setTimeout(() => location.reload(), 1500);
+                } else {
+                    // Обработка ошибок сервера
+                    if (result.errors) {
+                        let errorMessages = [];
+                        result.errors.forEach(error => {
+                            errorMessages.push(error.errorMessage || error);
+                        });
+                        showToast('Ошибки: ' + errorMessages.join(', '), 'error');
+                    } else {
+                        showToast('Произошла ошибка при сохранении', 'error');
+                    }
+
+                    // Восстанавливаем кнопку
+                    saveBtn.innerHTML = originalText;
+                    saveBtn.disabled = false;
+                }
+            })
+            .catch(error => {
+                showToast('Ошибка сети: ' + error.message, 'error');
+                saveBtn.innerHTML = originalText;
+                saveBtn.disabled = false;
+            });
+        }
+
+        // Проверка дубликата телефона
+        function checkPhoneDuplicate(phone) {
+            // Здесь можно сделать AJAX запрос для проверки дубликата на сервере
+            // В этом примере проверяем локально по таблице
+
+            const rows = document.querySelectorAll('#contactsTable tbody tr');
+            for (let row of rows) {
+                const phoneCell = row.cells[1];
+                if (phoneCell) {
+                    // Нормализуем номер из таблицы для сравнения
+                    const tablePhone = normalizePhone(phoneCell.textContent);
+                    if (tablePhone === phone) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        // Удаление контакта
+        function deleteContact(id) {
+            if (!confirm('Вы уверены, что хотите удалить этот контакт? Это действие нельзя отменить.')) {
+                return;
+            }
+
+            const btn = event.target.closest('button');
+            const originalText = btn.innerHTML;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>';
+            btn.disabled = true;
+
+            fetch('/Contacts/Delete', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/x-www-form-urlencoded',
+                    'RequestVerificationToken': document.querySelector('input[name="__RequestVerificationToken"]').value
+                },
+                body: `id=${id}`
+            })
+            .then(response => response.json())
+            .then(result => {
+                if (result.success) {
+                    document.getElementById(`contact-${id}`).remove();
+                    showToast('Контакт успешно удален', 'success');
+                } else {
+                    showToast('Ошибка при удалении контакта', 'error');
+                    btn.innerHTML = originalText;
+                    btn.disabled = false;
+                }
+            })
+            .catch(error => {
+                showToast('Ошибка сети: ' + error.message, 'error');
+                btn.innerHTML = originalText;
+                btn.disabled = false;
+            });
+        }
+
+        // Всплывающие уведомления
+        function showToast(message, type = 'info') {
+            // Создаем контейнер для тостов, если его нет
+            let toastContainer = document.getElementById('toastContainer');
+            if (!toastContainer) {
+                toastContainer = document.createElement('div');
+                toastContainer.id = 'toastContainer';
+                toastContainer.className = 'toast-container position-fixed bottom-0 end-0 p-3';
+                document.body.appendChild(toastContainer);
+            }
+
+            const toastId = 'toast-' + Date.now();
+            const toastHtml = `
+                <div id="${toastId}" class="toast align-items-center text-bg-${type === 'error' ? 'danger' : type === 'success' ? 'success' : 'primary'} border-0" role="alert" aria-live="assertive" aria-atomic="true">
+                    <div class="d-flex">
+                        <div class="toast-body">
+                            ${message}
+                        </div>
+                        <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
+                    </div>
+                </div>
+            `;
+
+            toastContainer.insertAdjacentHTML('beforeend', toastHtml);
+            const toastElement = document.getElementById(toastId);
+            const toast = new bootstrap.Toast(toastElement, { delay: 3000 });
+            toast.show();
+
+            // Удаляем тост после скрытия
+            toastElement.addEventListener('hidden.bs.toast', function () {
+                this.remove();
+            });
+        }
+
+        // Автоматическое форматирование телефона при вводе (для белорусских номеров)
+        function setupPhoneMask() {
+            const phoneInput = document.getElementById('mobilePhone');
+
+            phoneInput.addEventListener('input', function(e) {
+                let value = e.target.value.replace(/\D/g, '');
+
+                // Если начинаем ввод с 80 или 375
+                if (value.startsWith('80')) {
+                    if (value.length > 2) {
+                        value = '80 (' + value.substring(2, 4) + ') ' + value.substring(4, 7) + '-' + value.substring(7, 9) + '-' + value.substring(9, 11);
+                    } else if (value.length > 0) {
+                        value = '80';
+                    }
+                } else if (value.startsWith('375')) {
+                    if (value.length > 3) {
+                        value = '+375 (' + value.substring(3, 5) + ') ' + value.substring(5, 8) + '-' + value.substring(8, 10) + '-' + value.substring(10, 12);
+                    } else if (value.length > 0) {
+                        value = '+375';
+                    }
+                } else {
+                    // Если пользователь вводит только цифры номера (без кода страны)
+                    if (value.length > 2) {
+                        value = '+375 (' + value.substring(0, 2) + ') ' + value.substring(2, 5) + '-' + value.substring(5, 7) + '-' + value.substring(7, 9);
+                    } else if (value.length > 0) {
+                        value = '+375 (' + value;
+                    }
+                }
+
+                // Ограничиваем длину
+                e.target.value = value.substring(0, 22); // Максимальная длина форматированного номера
+
+                // Валидация в реальном времени
+                validateField('mobilePhone');
+            });
+
+            phoneInput.addEventListener('blur', function() {
+                validateField('mobilePhone');
+            });
+
+            phoneInput.addEventListener('focus', function() {
+                // Если поле пустое, добавляем начало формата
+                if (!this.value) {
+                    this.value = '+375 (';
+                } else if (!this.value.startsWith('+375') && !this.value.startsWith('80')) {
+                    // Если введен номер в другом формате, пытаемся его отформатировать
+                    const formatted = formatPhoneNumber(this.value);
+                    if (formatted !== this.value) {
+                        this.value = formatted;
+                    }
+                }
+            });
+        }
+
+        // Настройка валидации в реальном времени для всех полей
+        function setupRealTimeValidation() {
+            const fields = [
+                { id: 'name', event: 'input' },
+                { id: 'jobTitle', event: 'input' },
+                { id: 'birthDate', event: 'change' }
+            ];
+
+            fields.forEach(field => {
+                const element = document.getElementById(field.id);
+                if (element) {
+                    element.addEventListener(field.event, () => validateField(field.id));
+                    element.addEventListener('blur', () => validateField(field.id));
+                }
+            });
+
+            setupPhoneMask();
+        }
+
+        // Подтверждение при закрытии формы с несохраненными изменениями
+        function setupFormDirtyCheck() {
+            const form = document.getElementById('contactForm');
+            let isDirty = false;
+
+            const inputs = form.querySelectorAll('input, textarea, select');
+            inputs.forEach(input => {
+                input.addEventListener('input', () => {
+                    isDirty = true;
+                });
+
+                input.addEventListener('change', () => {
+                    isDirty = true;
+                });
+            });
+
+            const modal = document.getElementById('contactModal');
+            modal.addEventListener('hide.bs.modal', function (event) {
+                if (isDirty && !confirm('У вас есть несохраненные изменения. Закрыть форму без сохранения?')) {
+                    event.preventDefault();
+                } else {
+                    isDirty = false;
+                }
+            });
+        }
+
+        // Инициализация при загрузке страницы
+        document.addEventListener('DOMContentLoaded', function() {
+            setupRealTimeValidation();
+            setupFormDirtyCheck();
+
+            // Добавляем стили для предупреждений
+            const style = document.createElement('style');
+            style.textContent = `
+                .is-warning {
+                    border-color: #ffc107 !important;
+                    background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' width='12' height='12' fill='none' stroke='%23ffc107'%3e%3ccircle cx='6' cy='6' r='4.5'/%3e%3cpath stroke-linejoin='round' d='M5.8 3.6h.4L6 6.5z'/%3e%3ccircle cx='6' cy='8.2' r='.6' fill='%23ffc107' stroke='none'/%3e%3c/svg%3e");
+                    background-repeat: no-repeat;
+                    background-position: right calc(0.375em + 0.1875rem) center;
+                    background-size: calc(0.75em + 0.375rem) calc(0.75em + 0.375rem);
+                }
+                .warning {
+                    color: #ffc107 !important;
+                }
+                .toast {
+                    z-index: 9999;
+                }
+                .form-text-hint {
+                    font-size: 0.875em;
+                    color: #6c757d;
+                    margin-top: 0.25rem;
+                }
+            `;
+            document.head.appendChild(style);
+
+            // Добавляем подсказки под полями
+            addPhoneFormatHint();
+        });
+
+        // Добавление подсказки для формата телефона
+        function addPhoneFormatHint() {
+            const phoneField = document.getElementById('mobilePhone');
+            if (phoneField) {
+                const hint = document.createElement('div');
+                hint.className = 'form-text-hint';
+                hint.textContent = 'Форматы: +375 (29) 123-45-67, 80 (29) 123-45-67, 375291234567. Коды операторов: 29,33 (МТС), 44 (А1), 25 (life:)), 17 (Белтелеком)';
+                phoneField.parentNode.appendChild(hint);
+            }
+        }
+    </script>
+}
+
