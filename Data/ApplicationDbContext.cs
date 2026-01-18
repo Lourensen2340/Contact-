@@ -1,8 +1,5 @@
-﻿using System;
-using Microsoft.EntityFrameworkCore.Design;
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Contacts.Models;
-using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace Contacts.Data
 {
@@ -14,31 +11,63 @@ namespace Contacts.Data
         }
 
         public DbSet<Contact> Contacts { get; set; }
+        public DbSet<ContactHistory> ContactHistories { get; set; } // Оставляем, но не используем
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
 
-            // Настройка конвертации DateTime для PostgreSQL (требуется UTC)
-            var dateTimeConverter = new ValueConverter<DateTime, DateTime>(
-                v => v.Kind == DateTimeKind.Unspecified 
-                    ? DateTime.SpecifyKind(v, DateTimeKind.Utc) 
-                    : v.ToUniversalTime(),
-                v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
+            // Настройка Contact
+            modelBuilder.Entity<Contact>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.Name).IsRequired().HasMaxLength(100);
+                entity.Property(e => e.MobilePhone).IsRequired().HasMaxLength(20);
+                entity.Property(e => e.JobTitle).HasMaxLength(100);
+                entity.Property(e => e.BirthDate).HasColumnType("date");
+            });
 
-            var nullableDateTimeConverter = new ValueConverter<DateTime?, DateTime?>(
-                v => v.HasValue 
-                    ? (v.Value.Kind == DateTimeKind.Unspecified 
-                        ? DateTime.SpecifyKind(v.Value, DateTimeKind.Utc) 
-                        : v.Value.ToUniversalTime())
-                    : v,
-                v => v.HasValue 
-                    ? DateTime.SpecifyKind(v.Value, DateTimeKind.Utc) 
-                    : v);
+            // Настройка ContactHistory (оставляем, но не используем)
+            modelBuilder.Entity<ContactHistory>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.FieldName).IsRequired().HasMaxLength(50);
+                entity.Property(e => e.ChangedBy).IsRequired().HasMaxLength(100);
+                entity.Property(e => e.ChangedAt).IsRequired();
 
-            modelBuilder.Entity<Contact>()
-                .Property(e => e.BirthDate)
-                .HasConversion(nullableDateTimeConverter);
+                // Связь с Contact
+                entity.HasOne(ch => ch.Contact)
+                    .WithMany()
+                    .HasForeignKey(ch => ch.ContactId)
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
         }
-    }   
+
+        public override int SaveChanges()
+        {
+            UpdateDateTimeKinds();
+            return base.SaveChanges();
+        }
+
+        public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            UpdateDateTimeKinds();
+            return await base.SaveChangesAsync(cancellationToken);
+        }
+
+        private void UpdateDateTimeKinds()
+        {
+            var entries = ChangeTracker.Entries<Contact>();
+
+            foreach (var entry in entries)
+            {
+                var contact = entry.Entity;
+                // Убеждаемся, что BirthDate имеет правильный Kind для PostgreSQL
+                if (contact.BirthDate.HasValue && contact.BirthDate.Value.Kind == DateTimeKind.Unspecified)
+                {
+                    contact.BirthDate = DateTime.SpecifyKind(contact.BirthDate.Value.Date, DateTimeKind.Utc);
+                }
+            }
+        }
+    }
 }

@@ -1,4 +1,4 @@
-<style >
+
 /* Анимации */
 .fade-in {
     animation: fadeIn 0.3s ease-in;
@@ -69,4 +69,11 @@
     }
 }
 
-</style >
+.btn-spacing {
+    margin-right: 8px;
+    margin-bottom: 4px;
+}
+
+    .btn-spacing:last-child {
+        margin-right: 0;
+    }

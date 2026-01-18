@@ -1,10 +1,11 @@
-﻿// Обязательные директивы using:
+﻿
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System.Threading.Tasks;
 using System.Linq;
-using Contacts.Data; // Папка с ApplicationDbContext
-using Contacts.Models; // Папка с моделью Contact
+using Contacts.Data;
+using Contacts.Models;
+using System;
 
 namespace Contacts.Controllers
 {
@@ -20,7 +21,6 @@ namespace Contacts.Controllers
         // GET: Contacts
         public async Task<IActionResult> Index()
         {
-            // Строка 24: Используем DbSet Contacts, а не сам контекст
             return View(await _context.Contacts.ToListAsync());
         }
 
@@ -32,7 +32,6 @@ namespace Contacts.Controllers
                 return NotFound();
             }
 
-            // Строка 52: Используем FindAsync для DbSet
             var contact = await _context.Contacts
                 .FirstOrDefaultAsync(m => m.Id == id);
 
@@ -53,19 +52,18 @@ namespace Contacts.Controllers
         // POST: Contacts/Create
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Create([Bind("Id,Name,MobilePhone,JobTitle,BirthDate")] Contact contact)
+        public async Task<IActionResult> Create(Contact contact)
         {
             if (ModelState.IsValid)
             {
-                // Строка 35: Используем Add для DbSet
-                _context.Contacts.Add(contact);
+                _context.Add(contact);
                 await _context.SaveChangesAsync();
                 return RedirectToAction(nameof(Index));
             }
             return View(contact);
         }
 
-        // GET: Contacts/Edit/5
+        // GET: Contacts/Edit/5 (оставляем для прямого доступа по URL)
         public async Task<IActionResult> Edit(int? id)
         {
             if (id == null)
@@ -78,13 +76,28 @@ namespace Contacts.Controllers
             {
                 return NotFound();
             }
+
+            // Проверяем, является ли запрос AJAX (для модального окна)
+            if (Request.Headers["X-Requested-With"] == "XMLHttpRequest")
+            {
+                // Возвращаем JSON с данными контакта
+                return Json(new
+                {
+                    id = contact.Id,
+                    name = contact.Name,
+                    mobilePhone = contact.MobilePhone,
+                    jobTitle = contact.JobTitle,
+                    birthDate = contact.BirthDate?.ToString("yyyy-MM-dd")
+                });
+            }
+
             return View(contact);
         }
 
         // POST: Contacts/Edit/5
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Edit(int id, [Bind("Id,Name,MobilePhone,JobTitle,BirthDate")] Contact contact)
+        public async Task<IActionResult> Edit(int id, Contact contact)
         {
             if (id != contact.Id)
             {
@@ -95,9 +108,22 @@ namespace Contacts.Controllers
             {
                 try
                 {
-                    // Строка 74: Используем Update для DbSet
+                    // Преобразуем дату в UTC
+                    if (contact.BirthDate.HasValue && contact.BirthDate.Value.Kind == DateTimeKind.Unspecified)
+                    {
+                        contact.BirthDate = DateTime.SpecifyKind(contact.BirthDate.Value.Date, DateTimeKind.Utc);
+                    }
+
                     _context.Update(contact);
                     await _context.SaveChangesAsync();
+
+                    // Если это AJAX запрос, возвращаем успех
+                    if (Request.Headers["X-Requested-With"] == "XMLHttpRequest")
+                    {
+                        return Ok();
+                    }
+
+                    return RedirectToAction(nameof(Index));
                 }
                 catch (DbUpdateConcurrencyException)
                 {
@@ -110,8 +136,16 @@ namespace Contacts.Controllers
                         throw;
                     }
                 }
-                return RedirectToAction(nameof(Index));
             }
+
+            // Если это AJAX запрос с ошибками валидации
+            if (Request.Headers["X-Requested-With"] == "XMLHttpRequest")
+            {
+                // Возвращаем статус 400 с ошибками валидации
+                Response.StatusCode = 400;
+                return View(contact);
+            }
+
             return View(contact);
         }
 
@@ -138,7 +172,6 @@ namespace Contacts.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> DeleteConfirmed(int id)
         {
-            // Строка 99: Используем FindAsync для DbSet
             var contact = await _context.Contacts.FindAsync(id);
             if (contact != null)
             {
@@ -150,7 +183,6 @@ namespace Contacts.Controllers
 
         private bool ContactExists(int id)
         {
-            // Строка 110: Используем Any для DbSet
             return _context.Contacts.Any(e => e.Id == id);
         }
     }

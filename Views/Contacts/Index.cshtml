@@ -9,21 +9,14 @@
 <p>
     <a asp-action="Create" class="btn btn-primary">Создать новый контакт</a>
 </p>
+
 <table class="table table-striped table-hover">
     <thead>
         <tr>
-            <th>
-                @Html.DisplayNameFor(model => model.Name)
-            </th>
-            <th>
-                @Html.DisplayNameFor(model => model.MobilePhone)
-            </th>
-            <th>
-                @Html.DisplayNameFor(model => model.JobTitle)
-            </th>
-            <th>
-                @Html.DisplayNameFor(model => model.BirthDate)
-            </th>
+            <th>@Html.DisplayNameFor(model => model.Name)</th>
+            <th>@Html.DisplayNameFor(model => model.MobilePhone)</th>
+            <th>@Html.DisplayNameFor(model => model.JobTitle)</th>
+            <th>@Html.DisplayNameFor(model => model.BirthDate)</th>
             <th></th>
         </tr>
     </thead>
@@ -31,27 +24,227 @@
         @foreach (var item in Model)
         {
             <tr>
+                <td>@Html.DisplayFor(modelItem => item.Name)</td>
+                <td>@Html.DisplayFor(modelItem => item.MobilePhone)</td>
+                <td>@Html.DisplayFor(modelItem => item.JobTitle)</td>
+                <td>@(item.BirthDate?.ToString("dd.MM.yyyy") ?? "-")</td>
                 <td>
-                    @Html.DisplayFor(modelItem => item.Name)
-                </td>
-                <td>
-                    @Html.DisplayFor(modelItem => item.MobilePhone)
-                </td>
-                <td>
-                    @Html.DisplayFor(modelItem => item.JobTitle)
-                </td>
-                <td>
-                    @(item.BirthDate?.ToString("dd.MM.yyyy") ?? "-")
-                </td>
-                <td>
-                    <a asp-action="Details" asp-route-id="@item.Id" class="btn btn-info btn-sm">Детали</a>
-                    <a asp-action="Edit" asp-route-id="@item.Id" class="btn btn-warning btn-sm">Изменить</a>
-                    <a asp-action="Delete" asp-route-id="@item.Id" class="btn btn-danger btn-sm">Удалить</a>
+                    <a asp-action="Details" asp-route-id="@item.Id" class="btn btn-info btn-sm btn-spacing">Детали</a>
+                    <button type="button" class="btn btn-warning btn-sm btn-spacing" data-bs-toggle="modal" data-bs-target="#editModal"
+                            data-contact-id="@item.Id" data-contact-name="@item.Name"
+                            data-contact-phone="@item.MobilePhone" data-contact-job="@item.JobTitle"
+                            data-contact-birthdate="@item.BirthDate?.ToString("yyyy-MM-dd")">
+                        Изменить
+                    </button>
+                    <a asp-action="Delete" asp-route-id="@item.Id" class="btn btn-danger btn-sm btn-spacing">Удалить</a>
                 </td>
             </tr>
         }
     </tbody>
 </table>
 
+<!-- Модальное окно для редактирования контакта -->
+<div class="modal fade" id="editModal" tabindex="-1" aria-labelledby="editModalLabel" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="editModalLabel">Изменить контакт</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <form id="editForm" asp-action="Edit" method="post">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" id="editContactId" name="Id" />
 
+                    <div class="form-group mb-3">
+                        <label for="editName" class="form-label">Имя *</label>
+                        <input type="text" class="form-control" id="editName" name="Name" required>
+                        <span class="text-danger" id="editNameError"></span>
+                    </div>
 
+                    <div class="form-group mb-3">
+                        <label for="editMobilePhone" class="form-label">Мобильный телефон *</label>
+                        <input type="tel" class="form-control" id="editMobilePhone" name="MobilePhone"
+                               placeholder="+375XXXXXXXXX" required>
+                        <span class="text-danger" id="editMobilePhoneError"></span>
+                    </div>
+
+                    <div class="form-group mb-3">
+                        <label for="editJobTitle" class="form-label">Должность</label>
+                        <input type="text" class="form-control" id="editJobTitle" name="JobTitle">
+                        <span class="text-danger" id="editJobTitleError"></span>
+                    </div>
+
+                    <div class="form-group mb-3">
+                        <label for="editBirthDate" class="form-label">Дата рождения</label>
+                        <input type="date" class="form-control" id="editBirthDate" name="BirthDate">
+                        <span class="text-danger" id="editBirthDateError"></span>
+                    </div>
+
+                    <div class="modal-footer">
+                        <button type="submit" class="btn btn-primary">Сохранить</button>
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Отмена</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        // Обработчик открытия модального окна редактирования
+        document.addEventListener('DOMContentLoaded', function() {
+            const editModal = document.getElementById('editModal');
+
+            editModal.addEventListener('show.bs.modal', function(event) {
+                const button = event.relatedTarget;
+
+                // Получаем данные из data-атрибутов кнопки
+                const contactId = button.getAttribute('data-contact-id');
+                const contactName = button.getAttribute('data-contact-name');
+                const contactPhone = button.getAttribute('data-contact-phone');
+                const contactJob = button.getAttribute('data-contact-job');
+                const contactBirthDate = button.getAttribute('data-contact-birthdate');
+
+                // Заполняем форму данными
+                document.getElementById('editContactId').value = contactId;
+                document.getElementById('editName').value = contactName;
+                document.getElementById('editMobilePhone').value = contactPhone;
+                document.getElementById('editJobTitle').value = contactJob || '';
+                document.getElementById('editBirthDate').value = contactBirthDate || '';
+
+                // Очищаем ошибки
+                clearEditErrors();
+            });
+
+            // Обработчик отправки формы редактирования
+            document.getElementById('editForm').addEventListener('submit', function(e) {
+                e.preventDefault();
+
+                // Очищаем предыдущие ошибки
+                clearEditErrors();
+
+                // Валидация
+                if (!validateEditForm()) {
+                    return;
+                }
+
+                // Отправляем форму через AJAX
+                submitEditForm();
+            });
+        });
+
+        // Функция очистки ошибок валидации
+        function clearEditErrors() {
+            const errors = ['editNameError', 'editMobilePhoneError', 'editJobTitleError', 'editBirthDateError'];
+            errors.forEach(errorId => {
+                document.getElementById(errorId).textContent = '';
+            });
+        }
+
+        // Валидация формы редактирования
+        function validateEditForm() {
+            let isValid = true;
+
+            const name = document.getElementById('editName').value.trim();
+            const phone = document.getElementById('editMobilePhone').value.trim();
+
+            if (!name) {
+                document.getElementById('editNameError').textContent = 'Имя обязательно для заполнения';
+                isValid = false;
+            } else if (name.length < 2) {
+                document.getElementById('editNameError').textContent = 'Имя должно содержать минимум 2 символа';
+                isValid = false;
+            } else if (name.length > 100) {
+                document.getElementById('editNameError').textContent = 'Имя не должно превышать 100 символов';
+                isValid = false;
+            }
+
+            if (!phone) {
+                document.getElementById('editMobilePhoneError').textContent = 'Телефон обязателен для заполнения';
+                isValid = false;
+            } else {
+                // Проверка формата белорусского номера
+                const phoneRegex = /^(\+375|80|375)(29|33|44|25|17)\d{7}$/;
+                const cleanedPhone = phone.replace(/\D/g, '');
+
+                if (!phoneRegex.test(cleanedPhone)) {
+                    document.getElementById('editMobilePhoneError').textContent =
+                        'Неверный формат телефона. Используйте: +375XXXXXXXXX, 80XXXXXXXXX или 375XXXXXXXXX';
+                    isValid = false;
+                }
+            }
+
+            return isValid;
+        }
+
+        // Отправка формы редактирования через AJAX
+        function submitEditForm() {
+            const form = document.getElementById('editForm');
+            const formData = new FormData(form);
+
+            // Показываем индикатор загрузки
+            const submitBtn = form.querySelector('button[type="submit"]');
+            const originalText = submitBtn.innerHTML;
+            submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> Сохранение...';
+            submitBtn.disabled = true;
+
+            fetch(form.action, {
+                method: 'POST',
+                body: formData,
+                headers: {
+                    'RequestVerificationToken': document.querySelector('input[name="__RequestVerificationToken"]').value
+                }
+            })
+            .then(response => {
+                if (response.redirected) {
+                    // Если сервер вернул редирект, перенаправляем пользователя
+                    window.location.href = response.url;
+                } else if (response.ok) {
+                    // Успешное сохранение
+                    const modal = bootstrap.Modal.getInstance(document.getElementById('editModal'));
+                    modal.hide();
+
+                    // Перезагружаем страницу для обновления данных
+                    setTimeout(() => location.reload(), 500);
+                } else {
+                    // Ошибка валидации
+                    return response.text().then(text => {
+                        // Парсим HTML ответа, чтобы найти ошибки
+                        const parser = new DOMParser();
+                        const doc = parser.parseFromString(text, 'text/html');
+
+                        // Ищем ошибки валидации
+                        const nameError = doc.querySelector('[data-valmsg-for="Name"]');
+                        const phoneError = doc.querySelector('[data-valmsg-for="MobilePhone"]');
+                        const jobError = doc.querySelector('[data-valmsg-for="JobTitle"]');
+                        const birthDateError = doc.querySelector('[data-valmsg-for="BirthDate"]');
+
+                        if (nameError) {
+                            document.getElementById('editNameError').textContent = nameError.textContent;
+                        }
+                        if (phoneError) {
+                            document.getElementById('editMobilePhoneError').textContent = phoneError.textContent;
+                        }
+                        if (jobError) {
+                            document.getElementById('editJobTitleError').textContent = jobError.textContent;
+                        }
+                        if (birthDateError) {
+                            document.getElementById('editBirthDateError').textContent = birthDateError.textContent;
+                        }
+
+                        submitBtn.innerHTML = originalText;
+                        submitBtn.disabled = false;
+                    });
+                }
+            })
+            .catch(error => {
+                console.error('Error:', error);
+                alert('Произошла ошибка при сохранении. Попробуйте еще раз.');
+                submitBtn.innerHTML = originalText;
+                submitBtn.disabled = false;
+            });
+        }
+    </script>
+}
